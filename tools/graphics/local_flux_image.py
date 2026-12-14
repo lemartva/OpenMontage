@@ -47,6 +47,8 @@ class LocalFluxImage(BaseTool):
             "steps": {"type": "integer", "default": 4},
             "seed": {"type": "integer"},
             "reference_image_path": {"type": "string", "description": "Edit this image per the prompt"},
+            "image_path": {"type": "string", "description": "Alias of reference_image_path, so image_selector can route edits here"},
+            "image_paths": {"type": "array", "items": {"type": "string"}, "description": "Several reference images for one edit, e.g. narrator plus stall"},
             "output_path": {"type": "string"},
         },
     }
@@ -68,7 +70,14 @@ class LocalFluxImage(BaseTool):
     def execute(self, inputs: dict[str, Any]) -> ToolResult:
         if self.get_status() != ToolStatus.AVAILABLE:
             return ToolResult(success=False, error="mflux not found. " + self.install_instructions)
-        ref = inputs.get("reference_image_path")
+        refs: list[str] = []
+        for key in ("reference_image_path", "image_path"):
+            if inputs.get(key) and inputs[key] not in refs:
+                refs.append(inputs[key])
+        for p in inputs.get("image_paths") or []:
+            if p and p not in refs:
+                refs.append(p)
+        ref = refs or None
         binary = local_mlx.flux_edit_bin() if ref else local_mlx.flux_bin()
         if not binary:
             return ToolResult(success=False, error="mflux-generate-flux2-edit not found (set MLX_FLUX_EDIT_BIN).")
@@ -83,7 +92,7 @@ class LocalFluxImage(BaseTool):
         if inputs.get("seed") is not None:
             cmd += ["--seed", str(inputs["seed"])]
         if ref:
-            cmd += ["--image-paths", str(ref)]
+            cmd += ["--image-paths", *[str(p) for p in ref]]
         start = time.time()
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
